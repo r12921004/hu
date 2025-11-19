@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>掃描集點</title>
+  <style>
+    :root { --bg:#0b0b12; --fg:#f5f7fb; --muted:#9aa3b2; --accent:#66d9e8; --card:#141826; }
+    html,body{height:100%}
+    body{
+      margin:0; background: linear-gradient(180deg,#0b0b12,#0f1322);
+
+  color: var(--fg);
+  font-family: system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+body::before{
+  content:"";
+  position: fixed;  /* 非常重要 → 讓背景圖完整填滿視窗 */
+  inset:0;
+  z-index:-1;
+  
+  background: 
+      /* 可調：暗化遮罩（避免背景太亮） */
+      linear-gradient(rgba(0,0,0,0.4), rgba(0,0,0,0.5)),
+      url("ore.jpg");  /* ←換成你的圖片檔名 */
+
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+      color:var(--fg); font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+      display:flex; align-items:center; justify-content:center; padding:20px;
+    }
+    .card{
+      width:min(520px,92vw); background:var(--card); border-radius:20px; padding:28px;
+      box-shadow:0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.02);
+      border:1px solid rgba(255,255,255,.06);
+    }
+    h1{margin:0 0 6px; font-size:24px}
+    p{margin:6px 0 0; color:var(--muted)}
+    .progress{
+      margin:24px 0; display:flex; align-items:center; gap:18px;
+    }
+    .bubble{
+      width:70px; height:70px; border-radius:50%;
+      display:grid; place-items:center; font-weight:700; font-size:20px;
+      background:radial-gradient(100% 100% at 70% 20%,#1e2236 0%,#121628 60%,#0e1120 100%);
+      border:1px solid rgba(255,255,255,.08);
+    }
+    .bubble.active{ outline:3px solid var(--accent); color:#e8fcff; }
+    .bar{flex:1; height:10px; background:#1b2032; border-radius:999px; position:relative; overflow:hidden}
+    .fill{position:absolute; inset:0 0 0 auto; width:0%; background:linear-gradient(90deg,#4fc3f7,#66d9e8,#a7f3d0); }
+    .row{display:flex; gap:12px; flex-wrap:wrap; align-items:center}
+    .btn{
+      appearance:none; border:0; padding:12px 16px; border-radius:12px; font-weight:600; cursor:pointer;
+      background:#22273a; color:#e6ecf3; transition:transform .05s ease, background .2s;
+      border:1px solid rgba(255,255,255,.06);
+    }
+    .btn:hover{ background:#27304a }
+    .btn:active{ transform:scale(.98) }
+    .hint{color:var(--muted); font-size:13px; margin-top:10px}
+    .tag{display:inline-block; padding:6px 10px; border-radius:999px; font-size:12px; background:#1a2032; color:#b6c3d9; border:1px solid rgba(255,255,255,.08)}
+    .center{display:flex; align-items:center; gap:10px}
+  </style>
+</head>
+<body>
+<div class="post">
+    <!-- 在這裡插入圖片 -->
+     <div class="card">
+    <div class="center" style="justify-content:space-between">
+      <div>
+        <h1>已為你+1 點！</h1>
+        <p>此裝置的點數只存於本機 cookie，不需登入、各手機獨立累計。</p>
+      </div>
+      <div class="tag" id="campaignTag">活動：default</div>
+    </div>
+	
+    <div class="progress">
+      <div class="bubble" id="b1">1</div>
+      <div class="bubble" id="b2">2</div>
+      <div class="bubble" id="b3">3</div>
+      <div class="bar"><div class="fill" id="fill"></div></div>
+    </div>
+
+    <div class="row">
+      <button class="btn" id="resetBtn">清空這台手機的點數</button>
+      <button class="btn" id="seeBtn">重新整理（查看最新）</button>
+    </div>
+    <div class="hint">
+      說明：每次掃這個 QR（或打開此頁）就加 1 點。集滿 3 點會自動前往你的獎勵頁。
+    </div>
+  </div>
+
+  <script>
+    // === 設定：依需求修改 ===
+    const POINTS_TO_WIN = 3;
+    const REDIRECT_URL  = "https://example.com/reward"; // ←← 這裡換成你的獎勵頁
+    const COOKIE_DAYS   = 365;                          // cookie 保存期限
+    // 可用 ?c=xxx 區分不同活動（同一頁支援多場活動獨立累點）
+    const params = new URLSearchParams(location.search);
+    const CAMPAIGN = (params.get("c") || "default").trim() || "default";
+
+    // === Cookie 工具 ===
+    function setCookie(name, value, days) {
+      const d = new Date();
+      d.setTime(d.getTime() + days*24*60*60*1000);
+      document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)};expires=${d.toUTCString()};path=/;SameSite=Lax`;
+    }
+    function getCookie(name) {
+      const n = encodeURIComponent(name) + "=";
+      const ca = document.cookie.split(';');
+      for (let c of ca) {
+        c = c.trim();
+        if (c.indexOf(n) === 0) return decodeURIComponent(c.substring(n.length, c.length));
+      }
+      return null;
+    }
+    function delCookie(name){ setCookie(name,"", -1); }
+
+    // === Key 依活動變化 ===
+    const KEY_POINTS = `points_${CAMPAIGN}`;
+    const KEY_WON    = `won_${CAMPAIGN}`;
+
+    function readPoints() {
+      const v = parseInt(getCookie(KEY_POINTS) || "0", 10);
+      return Number.isFinite(v) && v >= 0 ? v : 0;
+    }
+    function writePoints(v) {
+      setCookie(KEY_POINTS, String(Math.max(0, v|0)), COOKIE_DAYS);
+    }
+
+    function markWon(){ setCookie(KEY_WON, "1", COOKIE_DAYS); }
+    function isWon(){ return getCookie(KEY_WON) === "1"; }
+    function clearAll(){
+      delCookie(KEY_POINTS);
+      delCookie(KEY_WON);
+    }
+
+    function clamp(n,min,max){ return Math.max(min, Math.min(max, n)); }
+
+    function updateUI(points){
+      // 氣泡亮起
+      const bubbles = [document.getElementById('b1'), document.getElementById('b2'), document.getElementById('b3')];
+      bubbles.forEach((el, i)=>{
+        if (points >= (i+1)) el.classList.add('active'); else el.classList.remove('active');
+      });
+      // 進度條
+      const pct = clamp((points/POINTS_TO_WIN)*100, 0, 100);
+      document.getElementById('fill').style.width = pct + '%';
+      document.getElementById('campaignTag').textContent = `活動：${CAMPAIGN}`;
+    }
+
+    function attemptRedirect(points){
+      if (points >= POINTS_TO_WIN && !isWon()){
+        markWon();
+        // 為了 UX，稍微展示一下已集滿的畫面再跳轉（可調整/移除）
+        setTimeout(()=>{ location.href = REDIRECT_URL; }, 600);
+      }
+    }
+
+    // === 進入頁面：加 1 點 ===
+    (function main(){
+      let points = readPoints();
+      points += 1;                 // 每次打開本頁就 +1（你要更嚴謹也可改成點按鈕才 +1）
+      writePoints(points);
+      updateUI(points);
+      attemptRedirect(points);
+    })();
+
+    // === 事件 ===
+    document.getElementById('resetBtn').addEventListener('click', ()=>{
+      if (confirm(`確定要清空這台手機在「${CAMPAIGN}」活動的點數嗎？`)) {
+        clearAll();
+        location.reload();
+      }
+    });
+    document.getElementById('seeBtn').addEventListener('click', ()=>location.reload());
+  </script>
+</body>
+</html>
